@@ -127,6 +127,8 @@ function scanWavHdr(b) {
 			return { ...fmt, dataStart: pos + 8, dataSize: size }
 		}
 		pos += 8 + size
+		// RIFF pads odd-sized chunks with a zero byte outside ckSize. Also accept unpadded files.
+		if ((size & 1) && b[pos] === 0) pos++
 	}
 	return null
 }
