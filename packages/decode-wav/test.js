@@ -156,12 +156,11 @@ let signal = sine(1000)
 
 // ===== extra chunks before data (JUNK chunk) =====
 
-{
-	// JUNK chunk between fmt and data
-	let junkData = new Uint8Array(10)
+for (let size of [10, 9]) {
+	// JUNK chunk between fmt and data. An odd payload has a pad byte outside ckSize.
 	let signal = sine(100)
 	let dataSize = signal.length * 2
-	let totalSize = 4 + (8 + 16) + (8 + 10) + (8 + dataSize)
+	let totalSize = 4 + (8 + 16) + (8 + size + (size & 1)) + (8 + dataSize)
 	let buf = new ArrayBuffer(8 + totalSize)
 	let v = new DataView(buf), p = 0
 	let s = (str) => { for (let i = 0; i < str.length; i++) v.setUint8(p++, str.charCodeAt(i)) }
@@ -169,13 +168,21 @@ let signal = sine(1000)
 	let u32 = (x) => { v.setUint32(p, x, true); p += 4 }
 	s('RIFF'); u32(totalSize); s('WAVE')
 	s('fmt '); u32(16); u16(1); u16(1); u32(44100); u32(88200); u16(2); u16(16)
-	s('JUNK'); u32(10); p += 10
+	s('JUNK'); u32(size); p += size
+	let split = p
+	p += size & 1
 	s('data'); u32(dataSize)
 	let dv = new DataView(buf, p)
 	for (let i = 0; i < signal.length; i++) dv.setInt16(i * 2, Math.round(signal[i] * 32767), true)
 	let r = await decode(new Uint8Array(buf))
-	ok(r.channelData[0].length === 100, 'extra chunk: frames correct')
-	ok(near(r.channelData[0][50], signal[50], 0.00005), 'extra chunk: values correct')
+	ok(r.channelData[0]?.length === 100, `extra chunk (${size} bytes): frames correct`)
+	ok(near(r.channelData[0]?.[50], signal[50], 0.00005), `extra chunk (${size} bytes): values correct`)
+
+	let dec = decoder()
+	dec.decode(new Uint8Array(buf, 0, split))
+	let streamed = dec.decode(new Uint8Array(buf, split))
+	dec.free()
+	ok(streamed.channelData[0]?.length === 100, `extra chunk (${size} bytes): stream split after payload`)
 }
 
 // ===== trailing chunks after data (#47) — must not be read as audio =====
